@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
     const { user } = await getUser();
     if (!user) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
 
-    const { searchParams } = new URL(req.url);
+    const { searchParams } = req.nextUrl;
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.max(1, Math.min(50, parseInt(searchParams.get("limit") || "10", 10)));
     const skip = (page - 1) * limit;
@@ -88,10 +88,11 @@ export async function GET(req: NextRequest) {
     `;
 
     let formattedData = matchedCompanies.map(company => {
-      let matchReason = `Based on AI analysis, their offerings in ${company.dealIn[0]} strongly align with your business needs.`;
+      const primaryOffering = (company.dealIn && company.dealIn.length > 0 && company.dealIn[0]) ? company.dealIn[0] : (company.type || "their industry");
+      let matchReason = `Based on AI analysis, their offerings in ${primaryOffering} strongly align with your business needs.`;
       
       if (crossConnections.length > 0) {
-        matchReason = `Our AI suggests you might need ${crossConnections[0]}, which semantically matches their offerings in ${company.dealIn[0]}.`;
+        matchReason = `Our AI suggests you might need ${crossConnections[0]}, which semantically matches their offerings in ${primaryOffering}.`;
       }
 
       return {

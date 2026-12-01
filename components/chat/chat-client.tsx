@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { redirect } from "next/navigation";
 import { globalSocket } from "@/components/SocketAnnouncer";
+import { mutate } from "swr";
 import ChatHeader from "./chat-header";
 import MessageList from "./message-list";
 import ChatInput from "./chat-input";
@@ -29,6 +30,7 @@ export default function ChatClient({ currentUserId, targetUserId }: ChatClientPr
         if (json.success) {
           setTargetUser(json.data.targetUser);
           setMessages(json.data.messages);
+          mutate("/api/user/counts");
         } else {
           toast.error(json.message || "Failed to load chat.");
           redirect("/profile/connections");
@@ -105,18 +107,44 @@ export default function ChatClient({ currentUserId, targetUserId }: ChatClientPr
     };
   }, [currentUserId, targetUserId]);
 
-  const handleSendMessage = (text: string) => {
-    globalSocket.emit("send_dm", {
-      senderId: currentUserId,
-      receiverId: targetUserId,
-      content: text,
+  const handleSendMessage = (
+    text: string,
+    media?: { url: string; type: "IMAGE" | "VIDEO" | "PDF" },
+  ): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (!globalSocket.connected) {
+        reject(new Error("Chat connection is unavailable. Please try again."));
+        return;
+      }
+
+      const timeoutId = setTimeout(() => {
+        reject(new Error("Message could not be sent. Please try again."));
+      }, 15000);
+
+      globalSocket.emit(
+        "send_dm",
+        {
+          senderId: currentUserId,
+          receiverId: targetUserId,
+          content: text,
+          mediaUrl: media?.url,
+          mediaType: media?.type,
+        },
+        (result?: { success: boolean; message?: string }) => {
+          clearTimeout(timeoutId);
+          if (!result?.success) {
+            reject(new Error(result?.message || "Failed to send message."));
+          } else {
+            resolve();
+          }
+        },
+      );
     });
-  };
 
   if (loading) {
     return (
       <div className="flex h-[calc(100vh-120px)] items-center justify-center bg-white rounded-3xl border border-slate-100 shadow-sm">
-        <Loader2 className="h-8 w-8 animate-spin text-[#5667ff]" />
+        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
       </div>
     );
   }

@@ -1,190 +1,75 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { FileText, ImageIcon, Video, X, Loader2, Send } from "lucide-react";
+import { useState } from "react";
+import { FileText, ImageIcon, Video, CalendarDays } from "lucide-react";
 import { useRouter } from "next/navigation";
-
-type MediaPreview = {
-  file: File;
-  previewUrl: string;
-  type: "IMAGE" | "VIDEO" | "DOCUMENT";
-};
+import Image from "next/image";
+import { useUserStore } from "@/store/AuthStore";
+import CreatePostModal from "@/components/modals/create-post-modal";
 
 export default function AchievementPost() {
   const router = useRouter();
-  const [content, setContent] = useState("");
-  const [media, setMedia] = useState<MediaPreview[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const { user } = useUserStore();
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [initialMediaType, setInitialMediaType] = useState<"IMAGE" | "VIDEO" | "DOCUMENT" | "EVENT" | null>(null);
 
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
-  const docInputRef = useRef<HTMLInputElement>(null);
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, type: "IMAGE" | "VIDEO" | "DOCUMENT") => {
-    if (e.target.files && e.target.files.length > 0) {
-      const selectedFiles = Array.from(e.target.files);
-
-      if (type === "DOCUMENT") {
-        const hasInvalidFiles = selectedFiles.some(file => file.type !== "application/pdf");
-        if (hasInvalidFiles) {
-          setError("Only PDF documents are allowed.");
-          e.target.value = "";
-          return;
-        }
-      }
-
-      const newFiles = selectedFiles.map((file) => ({
-        file,
-        previewUrl: URL.createObjectURL(file), 
-        type,
-      }));
-      
-      setMedia((prev) => [...prev, ...newFiles]);
-    }
-    e.target.value = ""; 
-  };
-
-  const removeMedia = (indexToRemove: number) => {
-    setMedia((prev) => {
-      const newMedia = [...prev];
-      URL.revokeObjectURL(newMedia[indexToRemove].previewUrl);
-      newMedia.splice(indexToRemove, 1);
-      return newMedia;
-    });
-  };
-
-  const handleSubmit = async () => {
-    if (!content.trim() && media.length === 0) {
-      return setError("Please add some text or media to post.");
-    }
-
-    setLoading(true);
-    setError("");
-
-    const formData = new FormData();
-    if (content.trim()) {
-      formData.append("content", content);
-    }
-    
-    media.forEach((item) => {
-      formData.append("media", item.file);
-    });
-
-    try {
-      const response = await fetch("/api/posts", {
-        method: "POST",
-        body: formData,
-      });
-
-      const result = await response.json();
-
-      if (!result.success) {
-        setError(result.message || "Failed to create post");
-      } else {
-        setContent("");
-        media.forEach(m => URL.revokeObjectURL(m.previewUrl));
-        setMedia([]);
-        router.refresh(); 
-      }
-    } catch {
-      setError("An unexpected error occurred.");
-    } finally {
-      setLoading(false);
-    }
+  const openModal = (type?: "IMAGE" | "VIDEO" | "DOCUMENT" | "EVENT") => {
+    setInitialMediaType(type || null);
+    setIsModalOpen(true);
   };
 
   return (
-    <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
-      {/* Header */}
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">
-          Post Your Achievements
-        </h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Share updates, milestones, and business progress
-        </p>
+    <>
+      <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm mb-4">
+        {/* Input Area */}
+        <div className="flex gap-3 mb-3">
+          <div className="w-12 h-12 rounded-full overflow-hidden bg-gray-100 shrink-0">
+            {user?.image ? (
+              <Image
+                src={user.image}
+                alt="Profile"
+                width={48}
+                height={48}
+                className="object-cover h-full w-full"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center bg-blue-100 text-blue-600 font-bold text-lg">
+                {user?.name?.charAt(0).toUpperCase() || 'U'}
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 flex items-center">
+            <button
+              onClick={() => openModal()}
+              className="w-full text-left rounded-full border border-gray-300 px-5 py-3 text-gray-500 font-medium hover:bg-gray-50 transition-colors"
+            >
+              Start a post
+            </button>
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="flex justify-between items-center pt-2">
+          {/* CHANGED: sm:gap-3 and sm:pl-[60px] shift the buttons right, under the "Start a post" field */}
+          <div className="flex gap-1 w-full justify-between sm:justify-start sm:gap-3 sm:pl-[60px]">
+            {/* CHANGED: icons w-5 h-5 -> w-6 h-6 */}
+            <Action icon={<ImageIcon className="w-6 h-6 text-[#2563EB]" />} label="Media" onClick={() => openModal("IMAGE")} />
+            <Action icon={<CalendarDays className="w-6 h-6 text-[#2563EB]" />} label="Event" onClick={() => openModal("EVENT")} />
+            <Action icon={<FileText className="w-6 h-6 text-[#2563EB]" />} label="Write article" onClick={() => router.push("/post/article")} />
+          </div>
+        </div>
       </div>
 
-      {error && (
-        <div className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-600 font-medium">
-          {error}
-        </div>
-      )}
-
-      {/* Textarea */}
-      <textarea
-        value={content}
-        onChange={(e) => setContent(e.target.value)}
-        placeholder="Type your achievement..."
-        className="
-          mt-5 h-28 w-full resize-none rounded-2xl border
-          border-slate-200 bg-[#f8fafc] p-4 text-sm
-          text-slate-700 outline-none transition-all
-          placeholder:text-slate-400
-          focus:border-slate-300 focus:bg-white
-        "
+      <CreatePostModal
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setInitialMediaType(null);
+        }}
+        initialType={initialMediaType}
       />
-
-      {/* Media Previews Container */}
-      {media.length > 0 && (
-        <div className="mt-4 flex flex-wrap gap-3">
-          {media.map((item, index) => (
-            <div key={index} className="relative group rounded-xl border border-slate-200 overflow-hidden bg-slate-50 h-24 w-24 flex-shrink-0">
-              {/* Remove Button */}
-              <button
-                onClick={() => removeMedia(index)}
-                className="absolute top-1 right-1 z-10 p-1 bg-black/50 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/80"
-              >
-                <X size={12} />
-              </button>
-
-              {/* Render based on type */}
-              {item.type === "IMAGE" && (
-                <img src={item.previewUrl} alt="preview" className="h-full w-full object-cover" />
-              )}
-              {item.type === "VIDEO" && (
-                <video src={item.previewUrl} className="h-full w-full object-cover" />
-              )}
-              {item.type === "DOCUMENT" && (
-                <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center text-slate-500">
-                  <FileText size={24} className="mb-1 text-blue-500" />
-                  <span className="text-[10px] truncate w-full">{item.file.name}</span>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Actions & Submit */}
-      <div className="mt-5 flex items-center justify-between gap-3">
-        {/* Hidden File Inputs */}
-        <input type="file" multiple accept="image/*" className="hidden" ref={imageInputRef} onChange={(e) => handleFileChange(e, "IMAGE")} />
-        <input type="file" multiple accept="video/*" className="hidden" ref={videoInputRef} onChange={(e) => handleFileChange(e, "VIDEO")} />
-        <input type="file" multiple accept="application/pdf" className="hidden" ref={docInputRef} onChange={(e) => handleFileChange(e, "DOCUMENT")} />
-
-        <div className="flex items-center gap-2 flex-1">
-          <Action icon={<Video size={16} />} label="Video" onClick={() => videoInputRef.current?.click()} disabled={loading} />
-          <Action icon={<ImageIcon size={16} />} label="Image" onClick={() => imageInputRef.current?.click()} disabled={loading} />
-          <Action icon={<FileText size={16} />} label="Documents" onClick={() => docInputRef.current?.click()} disabled={loading} />
-        </div>
-
-        {/* Post Button */}
-        <button
-          onClick={handleSubmit}
-          disabled={loading || (!content.trim() && media.length === 0)}
-          className="
-            flex items-center justify-center gap-2 px-6 py-3
-            rounded-xl bg-[#3F6FFF] text-sm font-semibold text-white
-            transition-all hover:bg-[#345cdd] disabled:opacity-50 disabled:cursor-not-allowed
-          "
-        >
-          {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-          Post
-        </button>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -192,24 +77,18 @@ function Action({
   icon,
   label,
   onClick,
-  disabled
 }: {
   icon: React.ReactNode;
   label: string;
   onClick: () => void;
-  disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      disabled={disabled}
       type="button"
+      // CHANGED: bigger click area (px-4 py-3), wider gap, larger text (text-base)
       className="
-        flex flex-1 items-center justify-center gap-2
-        rounded-xl border border-slate-200
-        bg-slate-50 px-4 py-3 text-sm font-medium
-        text-slate-700 transition-all
-        hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed
+        flex items-center justify-center gap-2.5 px-4 py-3 hover:bg-gray-100 rounded-lg transition-colors text-gray-600 font-medium text-base
       "
     >
       {icon}

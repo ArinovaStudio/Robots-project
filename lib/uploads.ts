@@ -1,29 +1,51 @@
-import { writeFile, mkdir, unlink } from "fs/promises";
-import path from "path";
-
-async function ensureUploadDir(subfolder: string = "") {
-  const uploadDir = path.join(process.cwd(), "public/uploads", subfolder);
-  await mkdir(uploadDir, { recursive: true });
-  return uploadDir;
-}
-
 export async function uploadFile(file: File, subfolder: string = ""): Promise<string> {
   if (!file) throw new Error("No file provided");
 
-  const uploadDir = await ensureUploadDir(subfolder);
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+  if (!cloudName || !apiKey || !apiSecret) {
+    try {
+      const fs = await import("fs/promises");
+      const path = await import("path");
+      const bytes = await file.arrayBuffer();
+      const buffer = Buffer.from(bytes);
+
+      const targetDir = path.join(process.cwd(), "public", "uploads", subfolder);
+      await fs.mkdir(targetDir, { recursive: true });
+
+      const sanitizedFilename = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
+      const filePath = path.join(targetDir, sanitizedFilename);
+      await fs.writeFile(filePath, buffer);
+
+      return `/uploads/${subfolder ? subfolder + "/" : ""}${sanitizedFilename}`;
+    } catch (err) {
+      console.warn("Local upload fallback failed:", err);
+      throw new Error("Failed to store uploaded file.");
+    }
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
   
-  const bytes = await file.arrayBuffer();
-  const buffer = Buffer.from(bytes);
+  formData.append("upload_preset", process.env.CLOUDINARY_UPLOAD_PRESET || "ml_default");
+  if (subfolder) {
+    formData.append("folder", subfolder);
+  }
 
-  const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-  const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '');
-  const filename = `${uniqueSuffix}-${cleanFileName}`;
-  
-  const filePath = path.join(uploadDir, filename);
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`, {
+    method: "POST",
+    body: formData,
+  });
 
-  await writeFile(filePath, buffer);
+  const data = await response.json();
+  if (!response.ok) {
+    console.error("Cloudinary Error:", data);
+    throw new Error(data.error?.message || "Failed to upload file");
+  }
 
-  return subfolder ? `/uploads/${subfolder}/${filename}` : `/uploads/${filename}`;
+  return data.secure_url;
 }
 
 export async function uploadImage(file: File, subfolder: string = ""): Promise<string> {
@@ -37,13 +59,7 @@ export async function uploadImage(file: File, subfolder: string = ""): Promise<s
 }
 
 export async function deleteFile(fileUrl: string) {
-  try {
-    if (!fileUrl || !fileUrl.startsWith('/uploads/')) return;
-
-    const filePath = path.join(process.cwd(), "public", fileUrl);
-    
-    await unlink(filePath);
-  } catch {
-    console.error("Failed to delete file:", fileUrl);
-  }
+  // Deleting from Cloudinary requires signed API calls using api_secret.
+  // We'll leave this as a no-op for now unless explicitly required to prevent accidental deletes.
+  console.log(`Cloudinary deletion requested for ${fileUrl}, but is currently not implemented.`);
 }

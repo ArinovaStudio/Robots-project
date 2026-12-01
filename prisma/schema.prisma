@@ -13,9 +13,22 @@ enum Role {
   ADMIN
 }
 
+enum AccountType {
+  BUSINESS
+  INVESTOR
+}
+
 enum UserStatus {
   ACTIVE
   SUSPENDED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+  MORE_INFO_REQUIRED
 }
 
 model User {
@@ -26,14 +39,19 @@ model User {
   emailVerified DateTime?
   image String?
   role Role @default(USER)
+  accountType AccountType @default(BUSINESS)
   status UserStatus @default(ACTIVE)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
   isOnboarded Boolean @default(false)
+  notificationsSeenAt DateTime @default(now())
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   accounts Account[]
   company CompanyProfile?
+  investor InvestorProfile?
+  verificationApplication VerificationApplication?
   followers Follow[] @relation("Followers")
   following Follow[] @relation("Following")
   sentConnections Connection[] @relation("SentConnections")
@@ -45,10 +63,99 @@ model User {
   postReactions PostReaction[]
   commentReactions CommentReaction[]
   savedPosts SavedPost[]
+  hiddenPosts HiddenPost[]
   conversationsAsUser1 Conversation[] @relation("ConversationUser1")
   conversationsAsUser2 Conversation[] @relation("ConversationUser2")
   sentMessages DirectMessage[] @relation("MessageSender")
   submittedReports PostReport[]
+  hiddenCompanies HiddenCompany[] @relation("HiddenCompanyOwner")
+  hiddenByUsers HiddenCompany[] @relation("HiddenCompanyTarget")
+  submittedCompanyReports CompanyReport[] @relation("CompanyReporter")
+  companyReports CompanyReport[] @relation("CompanyReported")
+  blockedUsers UserBlock[] @relation("BlockOwner")
+  blockedByUsers UserBlock[] @relation("BlockTarget")
+  hiddenInvestors HiddenInvestor[] @relation("HiddenInvestorOwner")
+  hiddenInvestorBy HiddenInvestor[] @relation("HiddenInvestorTarget")
+  submittedInvestorReports InvestorReport[] @relation("InvestorReporter")
+  investorReports InvestorReport[] @relation("InvestorReported")
+  notifications Notification[]
+  collaborationRequests CollaborationRequest[]
+  postBusinessIntents PostBusinessIntent[]
+  sentMarketplaceCollaborations MarketplaceCollaboration[] @relation("CollabRequester")
+  receivedMarketplaceCollaborations MarketplaceCollaboration[] @relation("CollabRecipient")
+  companyPitches CompanyPitch[]
+  pitchViews CompanyPitchView[] @relation("InvestorPitchViews")
+  pitchOffers CompanyPitchOffer[] @relation("InvestorPitchOffers")
+  pitchRatings CompanyPitchRating[] @relation("InvestorPitchRatings")
+  sentPitchRequests PitchRequest[] @relation("PitchRequestSender")
+  receivedPitchRequests PitchRequest[] @relation("PitchRequestInvestor")
+  sentInvestorCollaborations InvestorCollaboration[] @relation("InvestorCollabRequester")
+  sentRequestAttempts RequestAttempt[] @relation("RequestAttemptSender")
+  receivedRequestAttempts RequestAttempt[] @relation("RequestAttemptRecipient")
+  receivedInvestorCollaborations InvestorCollaboration[] @relation("InvestorCollabCollaborator")
+  infoRequestsAsked InfoRequest[] @relation("InfoRequestAskedBy")
+  infoRequestsToAnswer InfoRequest[] @relation("InfoRequestAnsweringUser")
+}
+
+model VerificationApplication {
+  id String @id @default(uuid())
+  userId String @unique
+  fullName String
+  username String
+  email String
+  phone String?
+  dob String?
+  location String?
+
+  reason String @db.Text
+  accountUsage String @db.Text
+  accountType String
+  additionalInfo String? @db.Text
+
+  socialLinks String[]
+
+  idDocumentUrl String
+  idDocumentName String
+
+  supportingDocUrl String?
+  supportingDocName String?
+
+  status VerificationStatus @default(PENDING)
+  rejectionReason String?
+  infoRequestMessage String? @db.Text
+  reviewedBy String?
+  reviewedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  history VerificationHistory[]
+  adminNotes VerificationAdminNote[]
+}
+
+model VerificationHistory {
+  id String @id @default(uuid())
+  applicationId String
+  action String
+  previousStatus VerificationStatus?
+  newStatus VerificationStatus
+  message String? @db.Text
+  performedBy String?
+  createdAt DateTime @default(now())
+
+  application VerificationApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model VerificationAdminNote {
+  id String @id @default(uuid())
+  applicationId String
+  note String @db.Text
+  authorId String
+  authorName String?
+  createdAt DateTime @default(now())
+
+  application VerificationApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 }
 
 model Account {
@@ -77,6 +184,7 @@ model CompanyProfile {
   companyName String
   description String @db.Text
   logoUrl String?
+  bannerUrl String?
   size Int
   type String
   yearOfEstablishment Int
@@ -96,6 +204,59 @@ model CompanyProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   profileViews ProfileViewStat[]
   impressions SearchImpressionStat[]
+}
+
+model InvestorProfile {
+  id String @id @default(uuid())
+  userId String @unique
+  investorType String
+  firmName String?
+  bannerUrl String?
+  openTo String[] @default([])
+  phone String?
+  country String?
+  city String?
+  currentDesignation String?
+  currentCompany String?
+  entityLegalName String?
+  entityType String?
+  registrationNumber String?
+  registeredCountry String?
+  officialWebsite String?
+  representativeName String?
+  representativeDesignation String?
+  typicalInvestmentAmount String?
+  totalCapitalAvailable String?
+  currency String?
+  investmentFrequency String?
+  expectedTimeline String?
+  sourceOfFunds String?
+  canProvideFinancialEvidence Boolean @default(false)
+  hasPreviousInvestments Boolean @default(false)
+  previousInvestmentCount Int?
+  previousStartups String[] @default([])
+  previousInvestmentRange String?
+  industriesInvested String[] @default([])
+  yearsExperience Int?
+  portfolioUrl String?
+  references String?
+  sectors String[]
+  stages String[]
+  investmentRange String
+  location String?
+  website String?
+  linkedInUrl String?
+  locations String[] @default([])
+  investmentStructures String[] @default([])
+  ownershipPreference String?
+  investorRole String?
+  mentorshipInterest Boolean @default(false)
+  investmentThesis String? @db.VarChar(500)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 enum OtpType {
@@ -221,22 +382,53 @@ enum PostStatus {
   SUSPENDED
 }
 
+enum PostVisibility {
+  ANYONE
+  CONNECTIONS
+}
+
+enum CommentAccess {
+  ANYONE
+  CONNECTIONS
+}
+
 model Post {
   id String @id @default(uuid())
   authorId String
   content String? @db.Text
   status PostStatus @default(ACTIVE)
   isEdited Boolean @default(false)
+  visibility PostVisibility @default(ANYONE)
+  commentAccess CommentAccess @default(ANYONE)
+  repostOfId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  repostOf Post? @relation("PostReposts", fields: [repostOfId], references: [id], onDelete: SetNull)
+  reposts Post[] @relation("PostReposts")
   media PostMedia[]
+  event PostEvent?
   comments Comment[]
   reactions PostReaction[]
   savedBy SavedPost[]
+  hiddenBy HiddenPost[]
   reports PostReport[]
+  businessIntent PostBusinessIntent?
+
+  @@index([repostOfId])
+}
+
+model PostEvent {
+  id String @id @default(uuid())
+  postId String @unique
+  title String
+  date DateTime
+  location String?
+  link String?
+  
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
 }
 
 model PostMedia {
@@ -270,6 +462,11 @@ model Comment {
 enum ReactionType {
   LIKE
   DISLIKE
+  CELEBRATE
+  SUPPORT
+  LOVE
+  INSIGHTFUL
+  FUNNY
 }
 
 model PostReaction {
@@ -277,11 +474,13 @@ model PostReaction {
   postId String
   userId String
   type ReactionType
+  createdAt DateTime @default(now())
 
   post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([postId, userId]) 
+  @@index([postId, type, createdAt])
 }
 
 model CommentReaction {
@@ -297,6 +496,18 @@ model CommentReaction {
 }
 
 model SavedPost {
+  id String @id @default(uuid())
+  userId String
+  postId String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId])
+}
+
+model HiddenPost {
   id String @id @default(uuid())
   userId String
   postId String
@@ -330,6 +541,8 @@ model DirectMessage {
   conversationId String
   senderId String
   content String @db.Text
+  mediaUrl String?
+  mediaType String?
   isEdited Boolean @default(false)
   isRead Boolean @default(false)
   isDeleted Boolean @default(false)
@@ -373,6 +586,35 @@ model PostReport {
   @@unique([postId, userId]) 
 }
 
+model HiddenCompany {
+  id String @id @default(uuid())
+  userId String
+  companyUserId String
+  createdAt DateTime @default(now())
+
+  user User @relation("HiddenCompanyOwner", fields: [userId], references: [id], onDelete: Cascade)
+  company User @relation("HiddenCompanyTarget", fields: [companyUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyUserId])
+}
+
+model CompanyReport {
+  id String @id @default(uuid())
+  companyUserId String
+  userId String
+  reason ReportReason
+  details String? @db.Text
+  status ReportStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company User @relation("CompanyReported", fields: [companyUserId], references: [id], onDelete: Cascade)
+  user User @relation("CompanyReporter", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyUserId, userId])
+}
+
 model SearchStat {
   id String @id @default(uuid())
   query String   
@@ -403,4 +645,319 @@ model SearchImpressionStat {
   company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
   
   @@unique([companyId, date])
+}
+
+enum NotificationType {
+  NEW_MESSAGE
+  CONNECTION_REQUEST
+  CONNECTION_ACCEPTED
+  POST_LIKE
+  NEW_COMMENT
+  SYSTEM
+  MENTION
+  NETWORK_ACTIVITY
+  INVESTOR_OFFER
+}
+
+model Notification {
+  id String @id @default(uuid())
+  userId String
+  actorId String?
+  type NotificationType
+  content String
+  link String?
+  isRead Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+   @@index([userId, createdAt])
+}
+
+enum CollabStatus {
+  OPEN
+  CLOSED
+}
+
+model CollaborationRequest {
+  id String @id @default(uuid())
+  title String
+  description String @db.Text
+  authorId String
+  status CollabStatus @default(OPEN)
+  tags String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model PostBusinessIntent {
+  id String @id @default(uuid())
+  postId String @unique
+  authorId String
+  isBusinessIntent Boolean @default(false)
+  intentType String?
+  category String?
+  services String[] @default([])
+  industry String?
+  confidence Float?
+  rawAnalysis Json?
+  embedding Unsupported("vector(768)")?
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([authorId])
+  @@index([intentType])
+  @@index([status])
+}
+
+model CompanyPitch {
+  id String @id @default(uuid())
+  userId String
+  title String
+  tagline String?
+  type String @default("PITCH")
+  summary String @db.Text
+  sector String
+  stage String @default("Seed")
+  targetAmount String?
+  equityOffered String?
+  highlights Json @default("[]")
+  pitchDeckUrl String?
+  websiteUrl String?
+  status String @default("ACTIVE")
+  isSharedWithCompanies Boolean @default(false)
+  feedPostId String?
+  collabRequestId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now())
+
+  owner User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views CompanyPitchView[]
+  offers CompanyPitchOffer[]
+  ratings CompanyPitchRating[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model CompanyPitchView {
+  id String @id @default(uuid())
+  pitchId String
+  investorId String
+  createdAt DateTime @default(now())
+
+  pitch CompanyPitch @relation(fields: [pitchId], references: [id], onDelete: Cascade)
+  investor User @relation("InvestorPitchViews", fields: [investorId], references: [id], onDelete: Cascade)
+
+  @@unique([pitchId, investorId])
+  @@index([investorId])
+}
+
+model CompanyPitchOffer {
+  id String @id @default(uuid())
+  pitchId String
+  investorId String
+  amount String
+  amountValue Float
+  terms String
+  message String? @db.Text
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now())
+
+  pitch CompanyPitch @relation(fields: [pitchId], references: [id], onDelete: Cascade)
+  investor User @relation("InvestorPitchOffers", fields: [investorId], references: [id], onDelete: Cascade)
+
+  @@index([pitchId, createdAt])
+  @@index([investorId, createdAt])
+}
+
+model CompanyPitchRating {
+  id String @id @default(uuid())
+  pitchId String
+  investorId String
+  rating Int
+  feedback String? @db.Text
+  createdAt DateTime @default(now())
+
+  pitch CompanyPitch @relation(fields: [pitchId], references: [id], onDelete: Cascade)
+  investor User @relation("InvestorPitchRatings", fields: [investorId], references: [id], onDelete: Cascade)
+
+  @@unique([pitchId, investorId])
+  @@index([investorId, createdAt])
+}
+
+model MarketplaceCollaboration {
+  id String @id @default(uuid())
+  requesterId String
+  recipientId String
+  expectations String[] @default([])
+  offerings String[] @default([])
+  contributionDesc String? @db.Text
+  resourcesAvailable String? @db.Text
+  expertiseCapabilities String? @db.Text
+  existingAssets String? @db.Text
+  overview String @db.Text
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  requester User @relation("CollabRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  recipient User @relation("CollabRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([requesterId])
+  @@index([recipientId])
+  @@index([status])
+}
+
+// A business asking a specific investor to review their pitch (B2I collaboration)
+model PitchRequest {
+  id String @id @default(uuid())
+  senderId String
+  investorId String
+  companyName String
+  problemStatement String @db.Text
+  proposedSolution String @db.Text
+  fundingRequirement String
+  equityOffered String?
+  message String @db.Text
+  pitchDeckUrl String
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sender User @relation("PitchRequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  investor User @relation("PitchRequestInvestor", fields: [investorId], references: [id], onDelete: Cascade)
+
+  @@index([investorId, createdAt])
+  @@index([senderId, investorId, status])
+}
+model UserBlock {
+  id String @id @default(uuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("BlockOwner", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlockTarget", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model HiddenInvestor {
+  id String @id @default(uuid())
+  userId String
+  investorUserId String
+  createdAt DateTime @default(now())
+
+  user User @relation("HiddenInvestorOwner", fields: [userId], references: [id], onDelete: Cascade)
+  investor User @relation("HiddenInvestorTarget", fields: [investorUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, investorUserId])
+}
+
+model InvestorReport {
+  id String @id @default(uuid())
+  investorUserId String
+  reporterId String
+  reason ReportReason
+  details String? @db.Text
+  status ReportStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  investor User @relation("InvestorReported", fields: [investorUserId], references: [id], onDelete: Cascade)
+  reporter User @relation("InvestorReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([investorUserId, reporterId])
+}
+
+model InvestorCollaboration {
+  id String @id @default(uuid())
+  requesterId String
+  collaboratorId String
+  collaborationType String
+  dealStage String
+  targetCompany String
+  proposedAmount String
+  participation String
+  message String @db.Text
+  pitchDeckUrl String?
+  businessPlanUrl String?
+  financialsUrl String?
+  otherDocumentsUrl String?
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  requester User @relation("InvestorCollabRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  collaborator User @relation("InvestorCollabCollaborator", fields: [collaboratorId], references: [id], onDelete: Cascade)
+
+  @@index([requesterId])
+  @@index([collaboratorId])
+  @@index([status])
+}
+
+
+// Structured questions and answers attached to an existing collaboration/request.
+enum InfoRequestStatus {
+  PENDING
+  ANSWERED
+}
+
+enum InfoRequestType {
+  INVESTMENT_OFFER
+  PITCH_REQUEST
+  INVESTOR_COLLABORATION
+  BUSINESS_COLLABORATION
+}
+
+model InfoRequest {
+  id String @id @default(uuid())
+  requestId String
+  requestType InfoRequestType
+  roundNumber Int @default(1)
+  askedById String
+  answeringUserId String
+  questions Json
+  answers Json?
+  status InfoRequestStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  answeredAt DateTime?
+
+  askedBy User @relation("InfoRequestAskedBy", fields: [askedById], references: [id], onDelete: Cascade)
+  answeringUser User @relation("InfoRequestAnsweringUser", fields: [answeringUserId], references: [id], onDelete: Cascade)
+
+  @@unique([requestType, requestId, roundNumber])
+  @@index([requestType, requestId, roundNumber])
+  @@index([askedById])
+  @@index([answeringUserId])
+  @@index([status])
+}
+
+// One row per pitch request / investor collaboration request a user sends to a specific recipient.
+// Used for the per-recipient send limit and cooling period (see lib/request-quota.ts).
+// Rows are removed only when the SENDER withdraws a not-yet-answered request, so a recipient
+// deleting a request does not give the sender an attempt back.
+model RequestAttempt {
+  id String @id @default(uuid())
+  kind String // PITCH_REQUEST | INVESTOR_COLLABORATION
+  senderId String
+  recipientId String
+  requestId String
+  createdAt DateTime @default(now())
+
+  sender User @relation("RequestAttemptSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("RequestAttemptRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, requestId])
+  @@index([kind, senderId, recipientId, createdAt])
 }

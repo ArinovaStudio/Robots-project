@@ -1,79 +1,107 @@
 "use client";
 
-import { useState } from "react";
-import { Pencil } from "lucide-react";
-import EditProfileModal from "../modals/edit-profile-modal";
 import Link from "next/link";
+import VerificationBadge from "@/components/ui/VerificationBadge";
 
-export default function ProfileCard({ profile, refreshProfile }: any) {
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+export default function ProfileCard({ profile }: any) {
+  const isInvestor =
+    profile.accountType === "INVESTOR" ||
+    Boolean(profile.investor) ||
+    Boolean(profile.investorType);
+  const displayName =
+    profile.companyName || profile.displayName || profile.name || "User";
+  const avatarUrl = profile.logoUrl || profile.image;
+  const initial = (displayName || "U").charAt(0).toUpperCase();
+  const bannerUrl = profile.bannerUrl || null;
+  const subtitle =
+    profile.type ||
+    (isInvestor
+      ? profile.investorType ||
+        (profile.firmName
+          ? `${profile.investorType || "Investor"} · ${profile.firmName}`
+          : "Investor")
+      : "");
+  const description =
+    profile.description || profile.investmentThesis || profile.thesis || "";
+  const followersCount =
+    profile.followersCount ?? profile.stats?.followers ?? 0;
+  const connectionsCount =
+    profile.connectionsCount ?? profile.stats?.connections ?? 0;
+  const verificationStatus =
+    profile.user?.verificationStatus || profile.verificationStatus;
 
   return (
     <>
-      <div className="rounded-2xl bg-white p-4 shadow-sm">
-        <div className="flex flex-col items-center text-center">
+      <div className="rounded-xl bg-white border border-gray-200 overflow-hidden relative">
+        {/* Cover Image */}
+        {bannerUrl ? (
+          <img src={bannerUrl} alt="Cover" className="h-16 w-full object-cover" />
+        ) : (
+          <div className="h-16 w-full bg-[#1E3A5F]"></div>
+        )}
+
+        <div className="px-4 pb-4 flex flex-col items-center text-center -mt-8 relative">
           {/* Avatar */}
-           <Link href={`/profile`}>
+          <Link href={`/profile`} className="block">
             <div
               className="
-                flex h-20 w-20 items-center justify-center overflow-hidden
-                rounded-full bg-[#EEF0FF] border border-slate-100
-                text-3xl font-bold text-[#5667ff]
+                flex h-16 w-16 items-center justify-center overflow-hidden
+                rounded-full bg-white border-2 border-white
+                text-2xl font-bold text-blue-600
               "
             >
-              {profile.logoUrl ? (
-                <img src={profile.logoUrl} alt="Logo" className="h-full w-full object-cover" />
+              {avatarUrl && avatarUrl !== "null" ? (
+                <img 
+                  src={avatarUrl} 
+                  alt={displayName} 
+                  className="h-full w-full object-cover" 
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                    e.currentTarget.parentElement!.innerHTML = initial;
+                  }}
+                />
               ) : (
-                profile.companyName.charAt(0).toUpperCase()
+                initial
               )}
             </div>
           </Link>
 
           {/* Name */}
-          <h2 className="mt-3 text-lg font-semibold">
-            {profile.companyName}
-          </h2>
+          <Link href="/profile" className="block mt-3">
+            <h2 className="text-base font-semibold text-gray-900 hover:underline cursor-pointer flex items-center justify-center gap-1.5">
+              <span>{displayName}</span>
+              <VerificationBadge status={verificationStatus} size="xs" />
+              {profile.isBoosted && "⭐"}
+            </h2>
+          </Link>
 
           {/* Subtitle */}
-          <p className="mt-1 text-xs text-slate-400">
-            {profile.type} {profile.isBoosted ? "(Boosted)" : ""}
-          </p>
-
-          {/* Connections & Followers */}
-          <div className="mt-2 flex gap-3 text-[11px] font-medium text-slate-500 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">
-            <span><strong className="text-slate-800">{profile.followersCount}</strong> Followers</span>
-            <span className="w-px h-3 bg-slate-300 self-center"></span>
-            <span><strong className="text-slate-800">{profile.connectionsCount}</strong> Connections</span>
-          </div>
+          {subtitle && (
+            <p className="mt-1 text-xs text-gray-500">
+              {subtitle}
+            </p>
+          )}
 
           {/* Description */}
-          <p className="mt-3 text-xs leading-5 text-slate-500 line-clamp-3 px-2">
-            {profile.description}
-          </p>
+          {description && (
+            <p className="mt-3 text-xs leading-5 text-gray-500 line-clamp-2">
+              {description}
+            </p>
+          )}
+        </div>
 
-          {/* Edit Button */}
-          <button
-            onClick={() => setIsEditModalOpen(true)}
-            className="
-              ml-auto mt-4 rounded-full p-1.5
-              shadow-sm transition hover:bg-slate-100 text-slate-500
-            "
-          >
-            <Pencil size={14} />
-          </button>
+        {/* Stats */}
+        <div className="border-t border-gray-100 py-3 flex flex-col px-4 hover:bg-gray-50 cursor-pointer transition-colors">
+          <div className="flex justify-between items-center text-xs font-medium text-gray-500">
+            <span>Followers</span>
+            <span className="text-blue-600 font-semibold">{followersCount}</span>
+          </div>
+          <div className="flex justify-between items-center text-xs font-medium text-gray-500 mt-1">
+            <span>Connections</span>
+            <span className="text-blue-600 font-semibold">{connectionsCount}</span>
+          </div>
         </div>
       </div>
-
-      {isEditModalOpen && (
-        <EditProfileModal 
-          profile={profile} 
-          onClose={() => setIsEditModalOpen(false)} 
-          onSuccess={() => {
-            setIsEditModalOpen(false);
-            refreshProfile(); 
-          }}
-        />
-      )}
     </>
   );
 }

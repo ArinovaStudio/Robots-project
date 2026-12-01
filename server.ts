@@ -1,24 +1,38 @@
 import "dotenv/config";
+import dns from "node:dns";
+
+dns.setDefaultResultOrder("ipv4first");
+
 import { createServer } from "http";
-import { parse } from "url";
+import path from "path";
 import next from "next";
 import { Server } from "socket.io";
 import registerDirectChatHandlers from "./socket/directChatHandler";
+import { startInteractionFlushWorker } from "./lib/interaction-write-behind";
+import { createUploadsHandler } from "./lib/serve-uploads";
+import { isAdminRequest } from "./lib/admin-request";
 
 const dev = process.env.NODE_ENV !== "production";
-const hostname = "localhost";
+const hostname = dev ? "localhost" : "0.0.0.0";
 const port = parseInt(process.env.PORT || "3000", 10);
 
-const app = next({ dev, hostname, port });
+const app = next({ dev, hostname, port, dir: process.cwd() });
 const handle = app.getRequestHandler();
 
 const onlineUsers = new Map<string, Set<string>>();
 
 app.prepare().then(() => {
+  // Persist Redis-buffered likes and comments every 30 seconds.
+  startInteractionFlushWorker();
+
+  const handleUpload = createUploadsHandler({
+    rootDir: path.join(process.cwd(), "public", "uploads"),
+    isAdmin: isAdminRequest,
+  });
 
   const httpServer = createServer((req, res) => {
-    const parsedUrl = parse(req.url!, true);
-    handle(req, res, parsedUrl); 
+    if (handleUpload(req, res)) return;
+    handle(req, res); 
   });
 
   const io = new Server(httpServer, {
@@ -31,6 +45,8 @@ app.prepare().then(() => {
   io.on("connection", (socket) => {
 
     socket.on("user_connected", (userId: string) => {
+      socket.join("user_" + userId);
+
       if (!onlineUsers.has(userId)) {
         onlineUsers.set(userId, new Set());
       }

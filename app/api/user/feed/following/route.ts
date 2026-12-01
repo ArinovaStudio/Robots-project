@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOnboardedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { summarizeReactions } from "@/lib/reactions";
+import { visibleToViewer, withCanComment, withHasReposted, withIsFollowing, notHiddenBy, repostOfInclude } from "@/lib/post-visibility";
 
 export async function GET(req: NextRequest) {
   try {
@@ -9,7 +11,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, message: error || "Unauthorized" }, { status: 401 });
     }
 
-    const { searchParams } = new URL(req.url);
+    const { searchParams } = req.nextUrl;
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.max(1, Math.min(50, parseInt(searchParams.get("limit") || "10", 10)));
     const targetUserId = searchParams.get("userId");
@@ -31,18 +33,24 @@ export async function GET(req: NextRequest) {
       whereClause = { authorId: { in: followingIds }, status: "ACTIVE" };
     }
 
-    const [posts, totalCount] = await Promise.all([
+    const visibleWhere = { AND: [whereClause, visibleToViewer(user.id), notHiddenBy(user.id)] };
+
+    const [rawPosts, totalCount] = await Promise.all([
       prisma.post.findMany({
-        where: whereClause,
+        where: visibleWhere,
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
         include: {
           media: true,
+          event: true,
+          repostOf: repostOfInclude,
           author: {
             select: {
               id: true,
               name: true,
+              image: true,
+              investor: { select: { firmName: true } },
               company: { 
                 select: { 
                   companyName: true, 
@@ -60,9 +68,10 @@ export async function GET(req: NextRequest) {
           savedBy: { where: { userId: user.id }, select: { id: true } }
         }
       }),
-      prisma.post.count({ where: whereClause })
+      prisma.post.count({ where: visibleWhere })
     ]);
 
+    const posts = await withIsFollowing(await withHasReposted(await withCanComment(rawPosts, user.id), user.id), user.id);
     const postIds = posts.map(p => p.id);
     const reactionCounts = postIds.length > 0 ? await prisma.postReaction.groupBy({
       by: ['postId', 'type'],
@@ -71,15 +80,14 @@ export async function GET(req: NextRequest) {
     }) : [];
 
     const formattedPosts = posts.map(post => {
-      const likes = reactionCounts.find(r => r.postId === post.id && r.type === "LIKE")?._count.type || 0;
-      const dislikes = reactionCounts.find(r => r.postId === post.id && r.type === "DISLIKE")?._count.type || 0;
+      const { likesCount, reactionCounts: reactionBreakdown } = summarizeReactions(reactionCounts.filter(r => r.postId === post.id));
 
       return {
         ...post,
         userReaction: post.reactions[0]?.type || null, 
         isSaved: post.savedBy?.length > 0,
-        likesCount: likes,
-        dislikesCount: dislikes
+        likesCount,
+        reactionCounts: reactionBreakdown
       };
     });
 

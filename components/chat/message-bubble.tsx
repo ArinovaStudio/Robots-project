@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { MoreVertical, Edit2, Trash2, Check, CheckCheck, Ban } from "lucide-react";
+import { MoreVertical, Edit2, Trash2, Check, CheckCheck, Ban, FileText } from "lucide-react";
 import Image from "next/image";
 import { globalSocket } from "@/components/SocketAnnouncer";
 
@@ -42,6 +42,7 @@ export default function MessageBubble({ message, isOwn, onEditInit }: MessageBub
     hour: '2-digit', 
     minute: '2-digit' 
   });
+  const isOwnFileMessage = isOwn && Boolean(message.mediaUrl);
 
   return (
     <div className={`flex w-full ${isOwn ? "justify-end" : "justify-start"}`}>
@@ -50,8 +51,8 @@ export default function MessageBubble({ message, isOwn, onEditInit }: MessageBub
         {/* Avatar for the sender */}
         {!isOwn && (
           <div className="size-8 rounded-xl overflow-hidden bg-white border border-slate-200 shrink-0 relative mt-auto">
-            {message.sender?.company?.logoUrl ? (
-              <Image src={message.sender.company.logoUrl} alt="Logo" fill className="object-cover" />
+            {message.sender?.image || message.sender?.company?.logoUrl ? (
+              <Image src={message.sender.image || message.sender.company.logoUrl} alt="Avatar" fill className="object-cover" />
             ) : (
               <div className="flex h-full w-full items-center justify-center font-bold text-xs text-slate-400 bg-slate-100">
                 {message.sender?.name?.charAt(0) || "?"}
@@ -95,13 +96,17 @@ export default function MessageBubble({ message, isOwn, onEditInit }: MessageBub
 
             {/* The Actual Bubble */}
             <div 
-              className={`px-4 py-2.5 rounded-[20px] text-[15px] leading-relaxed shadow-sm ${
+              className={
                 message.isDeleted
-                  ? "bg-slate-100 text-slate-500 italic border border-slate-200" 
-                  : isOwn 
-                    ? "bg-[#5667ff] text-white rounded-br-[4px]" 
-                    : "bg-white text-slate-800 border border-slate-100 rounded-bl-[4px]"
-              }`}
+                  ? "px-4 py-2.5 rounded-[20px] text-[15px] leading-relaxed shadow-sm bg-slate-100 text-slate-500 italic border border-slate-200"
+                  : isOwnFileMessage
+                    ? "text-[15px] leading-relaxed text-slate-800"
+                    : `px-4 py-2.5 rounded-[20px] text-[15px] leading-relaxed shadow-sm ${
+                        isOwn
+                          ? "bg-blue-600 text-white rounded-br-[4px]"
+                          : "bg-white text-slate-800 border border-slate-100 rounded-bl-[4px]"
+                      }`
+              }
             >
               {message.isDeleted ? (
                 <div className="flex items-center gap-1.5 text-sm">
@@ -109,7 +114,46 @@ export default function MessageBubble({ message, isOwn, onEditInit }: MessageBub
                   This message was deleted
                 </div>
               ) : (
-                <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                <div className="space-y-2">
+                  {message.mediaUrl && message.mediaType === "IMAGE" && (
+                    <a href={message.mediaUrl} target="_blank" rel="noreferrer">
+                      <Image
+                        src={message.mediaUrl}
+                        alt="Shared photo"
+                        width={480}
+                        height={320}
+                        unoptimized
+                        className="h-auto max-h-80 max-w-full rounded-xl object-contain"
+                      />
+                    </a>
+                  )}
+                  {message.mediaUrl && message.mediaType === "VIDEO" && (
+                    <video
+                      src={message.mediaUrl}
+                      controls
+                      preload="metadata"
+                      className="max-h-80 max-w-full rounded-xl"
+                    >
+                      Your browser does not support video playback.
+                    </video>
+                  )}
+                  {message.mediaUrl && message.mediaType === "PDF" && (
+                    <a
+                      href={message.mediaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-200"
+                    >
+                      <FileText size={18} />
+                      Open PDF
+                    </a>
+                  )}
+                  {message.content && (
+                    <p className={`whitespace-pre-wrap break-words ${isOwnFileMessage ? "rounded-[16px] bg-blue-600 px-4 py-2.5 text-white" : ""}`}>
+                      {message.content}
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -129,7 +173,7 @@ export default function MessageBubble({ message, isOwn, onEditInit }: MessageBub
                 {message.isPending ? (
                   <Check size={14} className="opacity-70" />
                 ) : message.isRead ? (
-                  <CheckCheck size={14} className="text-[#5667ff]" /> 
+                  <CheckCheck size={14} className="text-blue-600" /> 
                 ) : (
                   <CheckCheck size={14} />
                 )}

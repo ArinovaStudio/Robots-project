@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { OPEN_TO_LABELS } from "@/lib/open-to";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getUser } from "@/lib/auth";
@@ -21,6 +22,7 @@ export async function GET() {
       include: {
         user: {
           select: {
+            verificationStatus: true,
             _count: {
               select: {
                 followers: true,
@@ -57,6 +59,8 @@ export async function GET() {
       success: true,
       data: {
         ...company,
+        logoUrl: company.logoUrl || user.image,
+        verificationStatus: company.user.verificationStatus,
         profileViewers,
         impressions,
         connectionsCount,
@@ -69,27 +73,38 @@ export async function GET() {
   }
 }
 
+const optionalWebsite = z.preprocess((val) => {
+  if (val === null || val === undefined) return "";
+  if (typeof val !== "string") return "";
+  const trimmed = val.trim();
+  if (!trimmed) return "";
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}, z.string().url("Please enter a valid website URL.").optional().or(z.literal("")));
+
 const profileSchema = z.object({
-  companyName: z.string().min(2),
-  description: z.string().min(10),
-  size: z.coerce.number().int().positive(),
-  type: z.string().min(2),
-  yearOfEstablishment: z.coerce.number().int(),
-  dealIn: z.array(z.string()),
-  website: z.string().url().optional().or(z.literal("")),
-  location: z.string().optional(),
+  companyName: z.string().min(2, "Company name must be at least 2 characters."),
+  description: z.string().min(10, "Description must be at least 10 characters."),
+  size: z.coerce.number({ message: "Company size must be a number." }).int("Company size must be a whole number.").positive("Company size must be a positive number.").default(1),
+  type: z.string().min(2, "Please select a company type."),
+  yearOfEstablishment: z.coerce.number({ message: "Founded year must be a number." }).int("Founded year must be a whole number.").default(new Date().getFullYear()),
+  dealIn: z.array(z.string()).min(1, "Please select at least one service you deal in."),
+  website: optionalWebsite,
+  location: z.string().optional().default(""),
   lookingFor: z.array(z.string()).optional().default([]),
 });
 
 export async function POST(req: NextRequest) {
   try {
     const { user, error } = await getUser();
-    if (error || !user){
-        return NextResponse.json({ success: false, message: error || "Unauthorized" }, { status: 401 });
+    if (error || !user) {
+      return NextResponse.json({ success: false, message: error || "Unauthorized" }, { status: 401 });
     }
 
     const formData = await req.formData();
-    
+
     const dealIn = formData.getAll("dealIn").map(String);
     const lookingFor = formData.getAll("lookingFor").map(String);
 
@@ -107,39 +122,60 @@ export async function POST(req: NextRequest) {
     let logoUrl = null;
     if (logoFile && logoFile.size > 0) {
       logoUrl = await uploadImage(logoFile, "logos");
+    } else if (user.image) {
+      logoUrl = user.image;
     }
 
-    await prisma.companyProfile.create({
-        data: { ...validation.data, userId: user.id, logoUrl }
+    const bannerFile = formData.get("banner") as File;
+    let bannerUrl = null;
+    if (bannerFile && bannerFile.size > 0) {
+      bannerUrl = await uploadImage(bannerFile, "banners");
+    }
+
+    await prisma.companyProfile.upsert({
+      where: { userId: user.id },
+      create: { ...validation.data, userId: user.id, logoUrl, bannerUrl },
+      update: {
+        ...validation.data,
+        ...(logoUrl && { logoUrl }),
+        ...(bannerUrl && { bannerUrl }),
+      },
     });
 
-    await prisma.user.update({ where: { id: user.id }, data: { isOnboarded: true } });
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        isOnboarded: true,
+        ...(logoUrl && { image: logoUrl })
+      }
+    });
 
     (async () => {
-        const aiDataset = await generateUserDataset(validation.data.type, validation.data.dealIn);
-        
-        let combinedNeeds = [...validation.data.lookingFor];
+      const aiDataset = await generateUserDataset(validation.data.type, validation.data.dealIn);
 
-        if (aiDataset) {
-          const aiRecommendations = getCrossConnections(aiDataset);
-          combinedNeeds = [...combinedNeeds, ...aiRecommendations];
+      let combinedNeeds = [...validation.data.lookingFor];
 
-          await prisma.companyProfile.update({ where: { userId: user.id }, data: { exchangeDataset: aiDataset } });
-        }
+      if (aiDataset) {
+        const aiRecommendations = getCrossConnections(aiDataset);
+        combinedNeeds = [...combinedNeeds, ...aiRecommendations];
 
-        await syncVectors(user.id, validation.data.description, validation.data.dealIn, combinedNeeds);
-    })();
+        await prisma.companyProfile.update({ where: { userId: user.id }, data: { exchangeDataset: aiDataset } });
+      }
+
+      await syncVectors(user.id, validation.data.description, validation.data.dealIn, combinedNeeds);
+    })().catch(console.error);
 
     return NextResponse.json({ success: true, message: "Profile created successfully" }, { status: 201 });
-  } catch {
-    return NextResponse.json({ success: false, message: "Internal server error" }, { status: 500 });
+  } catch (error: any) {
+    console.error("Failed to create company profile:", error);
+    return NextResponse.json({ success: false, message: error?.message || "Internal server error" }, { status: 500 });
   }
 }
 
 export async function PUT(req: NextRequest) {
   try {
     const { user, error } = await getUser();
-    if (error || !user){
+    if (error || !user) {
       return NextResponse.json({ success: false, message: error || "Unauthorized" }, { status: 401 });
     }
 
@@ -158,7 +194,7 @@ export async function PUT(req: NextRequest) {
     }
 
     const existing = await prisma.companyProfile.findUnique({ where: { userId: user.id } });
-    if (!existing){
+    if (!existing) {
       return NextResponse.json({ success: false, message: "Company profile Not found" }, { status: 404 });
     }
 
@@ -168,30 +204,128 @@ export async function PUT(req: NextRequest) {
     if (newLogo && newLogo.size > 0) {
       if (existing.logoUrl) await deleteFile(existing.logoUrl);
       logoUrl = await uploadImage(newLogo, "logos");
+
+      // Update User image to keep pfp in sync
+      await prisma.user.update({ where: { id: user.id }, data: { image: logoUrl } });
+    }
+
+    let bannerUrl = existing.bannerUrl;
+    const newBanner = formData.get("banner") as File;
+
+    if (newBanner && newBanner.size > 0) {
+      if (existing.bannerUrl) await deleteFile(existing.bannerUrl);
+      bannerUrl = await uploadImage(newBanner, "banners");
+    }
+
+    await prisma.$transaction([
+      prisma.companyProfile.update({
+        where: { userId: user.id },
+        data: { ...validation.data, logoUrl, bannerUrl }
+      }),
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          name: validation.data.companyName,
+          ...(logoUrl && { image: logoUrl })
+        }
+      })
+    ]);
+
+    (async () => {
+      const aiDataset = await generateUserDataset(validation.data.type, validation.data.dealIn);
+
+      let combinedNeeds = [...validation.data.lookingFor];
+
+      if (aiDataset) {
+        const aiRecommendations = getCrossConnections(aiDataset);
+        combinedNeeds = [...combinedNeeds, ...aiRecommendations];
+
+        await prisma.companyProfile.update({ where: { userId: user.id }, data: { exchangeDataset: aiDataset } });
+      }
+
+      await syncVectors(user.id, validation.data.description, validation.data.dealIn, combinedNeeds);
+    })().catch((err) => console.error("Background AI generation error:", err));
+
+    return NextResponse.json({ success: true, message: "Profile updated successfully" }, { status: 200 });
+  } catch (err: any) {
+    console.error("Error updating company profile:", err);
+    return NextResponse.json({ success: false, message: err?.message || "Internal server error" }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const { user, error } = await getUser();
+    if (error || !user) {
+      return NextResponse.json({ success: false, message: error || "Unauthorized" }, { status: 401 });
+    }
+
+    const existing = await prisma.companyProfile.findUnique({ where: { userId: user.id } });
+    if (!existing) {
+      return NextResponse.json({ success: false, message: "Company profile not found" }, { status: 404 });
+    }
+
+    const contentType = req.headers.get("content-type") || "";
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await req.formData();
+      const removeBanner = formData.get("removeBanner") === "true";
+      const newBanner = formData.get("banner") as File | null;
+
+      let bannerUrl = existing.bannerUrl;
+
+      if (removeBanner) {
+        if (existing.bannerUrl) await deleteFile(existing.bannerUrl);
+        bannerUrl = null;
+      } else if (newBanner && newBanner.size > 0) {
+        if (existing.bannerUrl) await deleteFile(existing.bannerUrl);
+        bannerUrl = await uploadImage(newBanner, "banners");
+      } else {
+        return NextResponse.json({ success: false, message: "No cover image provided" }, { status: 400 });
+      }
+
+      await prisma.companyProfile.update({
+        where: { userId: user.id },
+        data: { bannerUrl }
+      });
+
+      return NextResponse.json(
+        { success: true, message: "Cover photo updated successfully", data: { bannerUrl } },
+        { status: 200 }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || !Array.isArray(body.lookingFor)) {
+      return NextResponse.json({ success: false, message: "Invalid update payload" }, { status: 400 });
+    }
+
+    const lookingFor = body.lookingFor
+      .filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0)
+      .map((item: string) => item.trim());
+
+    if (lookingFor.filter((item: string) => OPEN_TO_LABELS.has(item)).length > 1) {
+      return NextResponse.json(
+        { success: false, message: "Only one Open to option can be selected" },
+        { status: 400 }
+      );
     }
 
     await prisma.companyProfile.update({
       where: { userId: user.id },
-      data: { ...validation.data, logoUrl }
+      data: { lookingFor }
     });
 
-    (async () => {
-        const aiDataset = await generateUserDataset(validation.data.type, validation.data.dealIn);
-        
-        let combinedNeeds = [...validation.data.lookingFor];
+    syncVectors(user.id, existing.description, existing.dealIn, lookingFor).catch((err) =>
+      console.error("Background vector sync error:", err)
+    );
 
-        if (aiDataset) {
-          const aiRecommendations = getCrossConnections(aiDataset);
-          combinedNeeds = [...combinedNeeds, ...aiRecommendations];
-
-          await prisma.companyProfile.update({ where: { userId: user.id }, data: { exchangeDataset: aiDataset } });
-        }
-
-        await syncVectors(user.id, validation.data.description, validation.data.dealIn, combinedNeeds);
-    })();
-
-    return NextResponse.json({ success: true, message: "Profile updated successfully" }, { status: 200 });
-  } catch {
-    return NextResponse.json({ success: false, message: "Internal server error" }, { status: 500 });
+    return NextResponse.json(
+      { success: true, message: "Open to preferences updated", data: { lookingFor } },
+      { status: 200 }
+    );
+  } catch (err: any) {
+    console.error("Error patching company profile:", err);
+    return NextResponse.json({ success: false, message: err?.message || "Internal server error" }, { status: 500 });
   }
 }

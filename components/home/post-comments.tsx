@@ -4,45 +4,84 @@ import { useState, useEffect } from "react";
 import { Send, Loader2 } from "lucide-react";
 import { CommentThread } from "./CommentThread";
 
-export default function PostComments({ postId, currentUser }: { postId: string, currentUser: any }) {
+const INITIAL_COUNT = 3; // comments shown when the section is first opened
+const LOAD_MORE_COUNT = 10; // comments added on every "Show more comments" click
+
+export default function PostComments({
+  postId,
+  currentUser,
+  canComment = true,
+  onHide,
+  onTotalChange,
+}: {
+  postId: string;
+  currentUser: any;
+  canComment?: boolean;
+  onHide?: () => void;
+  onTotalChange?: (total: number) => void; // lets the parent post card show the live count
+}) {
   const [comments, setComments] = useState<any[]>([]);
+  const [total, setTotal] = useState(0); // top-level comments only (drives "Show more")
+  const [totalAll, setTotalAll] = useState(0); // top-level + replies (shown in header)
   const [newComment, setNewComment] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [posting, setPosting] = useState(false);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(true);
 
-  console.log(currentUser);
+  const remaining = Math.max(0, total - comments.length);
+  const hasMore = remaining > 0;
 
-  const fetchComments = async (pageNum: number, append = false) => {
+  // Fetch `limit` comments starting after `offset` already-loaded comments.
+  const fetchComments = async (offset: number, limit: number, append = false) => {
     try {
-      const res = await fetch(`/api/comments?postId=${postId}&page=${pageNum}&limit=10`);
+      const res = await fetch(`/api/comments?postId=${postId}&offset=${offset}&limit=${limit}`);
       const json = await res.json();
       if (json.success) {
-        const sortedData = json.data.sort((a: any, b: any) => b._count.reactions - a._count.reactions);
-        
         if (append) {
-          setComments(prev => [...prev, ...sortedData]);
+          // de-dupe in case a new comment shifted the server-side offset
+          setComments(prev => {
+            const seen = new Set(prev.map(c => c.id));
+            return [...prev, ...json.data.filter((c: any) => !seen.has(c.id))];
+          });
         } else {
-          setComments(sortedData);
+          setComments(json.data);
         }
-        setHasMore(pageNum < json.pagination.totalPages);
+        setTotal(json.pagination.total);
+        setTotalAll(json.pagination.totalWithReplies ?? json.pagination.total);
       }
     } catch (error) {
       console.error("Failed to load comments", error);
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
   useEffect(() => {
-    fetchComments(1);
+    setLoading(true);
+    setComments([]);
+    setTotal(0);
+    setTotalAll(0);
+    fetchComments(0, INITIAL_COUNT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [postId]);
+
+  // Keep the parent (post card) in sync with the full count (comments + replies)
+  useEffect(() => {
+    if (!loading) onTotalChange?.(totalAll);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalAll, loading]);
+
+  const handleShowMore = () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    fetchComments(comments.length, LOAD_MORE_COUNT, true);
+  };
 
   const handlePostComment = async () => {
     if (!newComment.trim()) return;
     setPosting(true);
-    
+
     try {
       const res = await fetch(`/api/comments`, {
         method: "POST",
@@ -50,10 +89,17 @@ export default function PostComments({ postId, currentUser }: { postId: string, 
         body: JSON.stringify({ postId, content: newComment })
       });
       const json = await res.json();
-      
+
       if (json.success) {
         setNewComment("");
-        fetchComments(1); 
+        // show the new comment at the top without collapsing what's already loaded
+        if (json.data) {
+          setComments(prev => [json.data, ...prev]);
+          setTotal(prev => prev + 1);
+          setTotalAll(prev => prev + 1);
+        } else {
+          fetchComments(0, Math.max(comments.length + 1, INITIAL_COUNT));
+        }
       } else {
         alert(json.message);
       }
@@ -63,21 +109,38 @@ export default function PostComments({ postId, currentUser }: { postId: string, 
   };
 
   const removeCommentFromState = (commentId: string) => {
+    // deleting a top-level comment also removes its replies from the full count
+    const removed = comments.find(c => c.id === commentId);
+    const removedCount = 1 + (removed?._count?.replies ?? 0);
     setComments(prev => prev.filter(c => c.id !== commentId));
+    setTotal(prev => Math.max(0, prev - 1));
+    setTotalAll(prev => Math.max(0, prev - removedCount));
   };
 
   return (
     <div className="bg-white border-t border-slate-100 p-4 rounded-b-2xl">
+      {/* Total comment count (LinkedIn-style, includes replies) */}
+      {!loading && totalAll > 0 && (
+        <h3 className="mb-4 text-sm font-semibold text-slate-700">
+          {totalAll.toLocaleString()} {totalAll === 1 ? "comment" : "comments"}
+        </h3>
+      )}
+
       {/* Top Input Section */}
-      <div className="flex gap-3 mb-6">
+      {!canComment && (
+        <div className="mb-6 rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-sm text-slate-500">
+          Only the author's connections can comment on this post.
+        </div>
+      )}
+      {canComment && <div className={`flex gap-3 ${loading || comments.length > 0 ? "mb-6" : ""}`}>
         {currentUser?.image || currentUser?.company?.logoUrl ? (
           <img 
-            src={currentUser.company.logoUrl || currentUser.image} 
+            src={currentUser?.company?.logoUrl || currentUser?.image} 
             alt={currentUser?.company?.companyName || currentUser?.name || "User"} 
             className="h-9 w-9 shrink-0 rounded-full object-cover border border-slate-100" 
           />
         ) : (
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EEF0FF] text-sm font-bold text-[#5667ff]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-blue-600">
             {(currentUser?.company?.companyName || currentUser?.name || "U").charAt(0).toUpperCase()}
           </div>
         )}
@@ -86,29 +149,23 @@ export default function PostComments({ postId, currentUser }: { postId: string, 
             value={newComment}
             onChange={(e) => setNewComment(e.target.value)}
             placeholder="Add a public comment..."
-            className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-slate-300 focus:bg-white min-h-[50px]"
+            className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 py-3 pl-4 pr-32 text-sm text-slate-700 outline-none transition focus:border-slate-300 focus:bg-white min-h-[50px]"
           />
-          <div className="flex justify-end mt-2">
-            <button 
-              onClick={handlePostComment}
-              disabled={posting || !newComment.trim()}
-              className="flex items-center gap-2 px-4 py-2 rounded-full text-white bg-[#5667ff] text-sm font-medium disabled:opacity-50 transition hover:bg-[#4555e5]"
-            >
-              {posting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
-              Comment
-            </button>
-          </div>
+          <button
+            onClick={handlePostComment}
+            disabled={posting || !newComment.trim()}
+            className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-full bg-blue-600 px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:opacity-50"
+          >
+            {posting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+            Comment
+          </button>
         </div>
-      </div>
+      </div>}
 
-      {/* Scrollable Comments Area */}
-      <div className="max-h-[500px] overflow-y-auto pr-2 custom-scrollbar space-y-5">
+      {/* Scrollable Comments Area (hidden entirely when there are no comments) */}
+      {(loading || comments.length > 0) && <div className="max-h-[500px] overflow-y-auto pr-2 custom-scrollbar space-y-5">
         {loading ? (
-          <div className="py-8 flex justify-center"><Loader2 className="animate-spin text-slate-300 h-8 w-8" /></div>
-        ) : comments.length === 0 ? (
-          <div className="py-8 text-center text-sm text-slate-400 font-medium">
-            No comments yet. Be the first to share your thoughts!
-          </div>
+          <div className="py-4 flex justify-center"><Loader2 className="animate-spin text-slate-300 h-6 w-6" /></div>
         ) : (
           comments.map((comment) => (
             <CommentThread 
@@ -121,20 +178,30 @@ export default function PostComments({ postId, currentUser }: { postId: string, 
           ))
         )}
 
-        {/* Pagination Trigger */}
+        {/* Show more button – stays pinned at the bottom of the list */}
         {hasMore && !loading && (
-          <button 
-            onClick={() => {
-              const nextPage = page + 1;
-              setPage(nextPage);
-              fetchComments(nextPage, true);
-            }}
-            className="w-full py-3 text-sm font-medium text-[#5667ff] hover:bg-[#EEF0FF] rounded-xl transition"
-          >
-            Load more comments
-          </button>
+          <div className="sticky bottom-0 bg-white pt-1">
+            <button
+              onClick={handleShowMore}
+              disabled={loadingMore}
+              className="flex w-full items-center justify-center gap-2 py-3 text-sm font-medium text-blue-600 hover:bg-blue-50 rounded-xl transition disabled:opacity-60"
+            >
+              {loadingMore && <Loader2 size={14} className="animate-spin" />}
+              Show more comments ({remaining} remaining)
+            </button>
+          </div>
         )}
-      </div>
+      </div>}
+
+      {/* Hide comments – collapses the section again */}
+      {onHide && (
+        <button
+          onClick={onHide}
+          className="mt-3 w-full py-2 text-sm font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-700 rounded-xl transition"
+        >
+          Hide comments
+        </button>
+      )}
     </div>
   );
 }
