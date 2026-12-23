@@ -2,7 +2,7 @@ import { BadgeInfo, Building2, CalendarDays, UserPlus, Users } from "lucide-reac
 
 export default function CompanyStats({ size, type, followers, connections, year }: any) {
   const stats = [
-    { icon: Users, value: `${size} Employees`, label: "Company Size" },
+    { icon: Users, value: size > 0 ? `${size} Employees` : "N/A", label: "Company Size" },
     { icon: BadgeInfo, value: type, label: "Company Type" },
     { icon: UserPlus, value: followers, label: "Followers" },
     { icon: Building2, value: connections, label: "Connections" }, 

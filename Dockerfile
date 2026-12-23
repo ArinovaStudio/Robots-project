@@ -24,6 +24,8 @@ COPY . .
 RUN npx prisma generate
 
 # Build Next.js
+ARG NEXT_PUBLIC_RAZORPAY_KEY_ID
+ENV NEXT_PUBLIC_RAZORPAY_KEY_ID=$NEXT_PUBLIC_RAZORPAY_KEY_ID
 RUN npm run build
 
 # ============================================
@@ -50,7 +52,7 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
-COPY --from=builder /app/app/generated ./app/generated
+# COPY --from=builder /app/app/generated ./app/generated
 
 # Copy Next.js build output
 COPY --from=builder /app/.next ./.next

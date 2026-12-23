@@ -196,6 +196,12 @@ model CompanyProfile {
   needsVector Unsupported("vector(768)")?
   isBoosted Boolean @default(false)
 
+  domain String? @unique
+  contactPhone String?
+  contactAddress String?
+  source String?
+  importedAt DateTime?
+
   exchangeDataset Json?
   
   createdAt DateTime @default(now())

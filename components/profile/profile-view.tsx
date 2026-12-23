@@ -1234,7 +1234,7 @@ export default function ProfileView({ userId }: ProfileViewProps) {
                   <Users size={18} className="text-gray-500 shrink-0" />
                   <div>
                     <p className="text-xs text-gray-500">Company size</p>
-                    <p className="font-semibold text-gray-900">{company.size} Employees</p>
+                    <p className="font-semibold text-gray-900">{company.size > 0 ? `${company.size} Employees` : "Not listed"}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3 text-sm">
