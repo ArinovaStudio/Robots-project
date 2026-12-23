@@ -9,6 +9,7 @@ import {
   BadgeIndianRupee,
   Building2,
   CreditCard,
+  FileSpreadsheet,
   FileText,
   MessageCircle,
   TrendingDown,
@@ -74,7 +75,7 @@ interface AdminAnalyticsData {
     connections: AnalyticsComparison;
     revenue: AnalyticsComparison;
   };
-  recentActivities: Array<{ icon: string; title: string; time: string }>;
+  recentActivities: Array<{ icon: string; title: string; time: string; at: string }>;
   health: {
     usersToday: number;
     companiesToday: number;
@@ -492,12 +493,14 @@ export default function AdminDashboard() {
                           companies: Building2,
                           payments: CreditCard,
                           messages: MessageCircle,
+                          imports: FileSpreadsheet,
                         }[
                           item.icon as
                             | "users"
                             | "companies"
                             | "payments"
                             | "messages"
+                            | "imports"
                         ] || Users;
 
                       return (
@@ -514,7 +517,11 @@ export default function AdminDashboard() {
                               {item.title}
                             </h3>
 
-                            <p className="text-sm text-gray-500">{item.time}</p>
+                            <p className="text-sm text-gray-500">
+                              {item.time}
+                              {item.icon === "imports" &&
+                                ` · ${new Date(item.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`}
+                            </p>
                           </div>
                         </div>
                       );

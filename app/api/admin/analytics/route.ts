@@ -72,6 +72,7 @@ export async function GET() {
       recentCompanies,
       recentTransactions,
       recentMessages,
+      recentImports,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.companyProfile.count(),
@@ -159,6 +160,13 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
         select: { createdAt: true },
       }),
+      prisma.companyImportLog
+        .findMany({
+          take: 2,
+          orderBy: { createdAt: "desc" },
+          select: { fileName: true, issueCount: true, createdCount: true, createdAt: true },
+        })
+        .catch(() => []),
     ]);
 
     const monthKey = (date: Date) =>
@@ -182,7 +190,14 @@ export async function GET() {
       };
     });
 
-    const recentActivities = [
+    // Pushes keep their own slots, so a large import cannot push them off the card.
+    const importActivities = recentImports.map((item) => ({
+      icon: "imports",
+      title: `Data pushed: ${item.fileName} (${item.createdCount} companies, ${item.issueCount} inconsistencies)`,
+      createdAt: item.createdAt,
+    }));
+
+    const otherActivities = [
       ...recentUsers.map((item) => ({
         icon: "users",
         title: `New user registered: ${item.name || "New account"}`,
@@ -209,10 +224,14 @@ export async function GET() {
       })),
     ]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, 6)
+      .slice(0, 6 - importActivities.length);
+
+    const recentActivities = [...importActivities, ...otherActivities]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .map(({ createdAt, ...activity }) => ({
         ...activity,
         time: getActivityTime(createdAt, now),
+        at: createdAt.toISOString(),
       }));
 
     return NextResponse.json({

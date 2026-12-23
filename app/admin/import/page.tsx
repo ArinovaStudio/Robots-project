@@ -1,22 +1,29 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { FileSpreadsheet, Loader2, Upload } from "lucide-react";
+import { CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
+import { useSWRConfig } from "swr";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MAX_IMPORT_ROWS, type ImportRow } from "@/lib/company-import";
-import ImportDialog from "./_components/ImportDialog";
+import ImportLogs from "./_components/ImportLogs";
+import ImportReview from "./_components/ImportReview";
 
 export default function ImportCompaniesPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [session, setSession] = useState<{ key: number; fileName: string; rows: ImportRow[] } | null>(null);
+  const [session, setSession] = useState<{ key: number; fileName: string; size: number; rows: ImportRow[] } | null>(
+    null
+  );
+  const [saving, setSaving] = useState(false);
+  const [pushed, setPushed] = useState<number | null>(null);
+  const { mutate } = useSWRConfig();
 
   const handleFile = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || loading || saving) return;
     setLoading(true);
     try {
       const body = new FormData();
@@ -24,7 +31,8 @@ export default function ImportCompaniesPage() {
       const res = await fetch("/api/admin/import-companies/preview", { method: "POST", body });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || "Could not read this file.");
-      setSession({ key: Date.now(), fileName: file.name, rows: data.rows });
+      setPushed(null);
+      setSession({ key: Date.now(), fileName: file.name, size: file.size, rows: data.rows });
     } catch (err: any) {
       toast.error(err?.message || "Could not read this file.");
     } finally {
@@ -44,7 +52,7 @@ export default function ImportCompaniesPage() {
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+      <div className="grid gap-6 lg:grid-cols-2">
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -57,13 +65,35 @@ export default function ImportCompaniesPage() {
             handleFile(e.dataTransfer.files?.[0]);
           }}
           className={cn(
-            "flex min-h-[260px] flex-col items-center justify-center rounded-3xl border-2 border-dashed bg-white p-8 text-center shadow-sm transition",
-            dragging ? "border-[#4338ca] bg-indigo-50/40" : "border-slate-200"
+            "flex min-h-[220px] min-w-0 flex-col items-center justify-center rounded-3xl border-2 bg-white p-6 text-center shadow-sm transition",
+            session ? "border-solid border-indigo-200 bg-indigo-50/60" : "border-dashed border-slate-200",
+            dragging && "border-[#4338ca] bg-indigo-50/40"
           )}
         >
-          <FileSpreadsheet className="h-10 w-10 text-slate-400" />
-          <p className="mt-3 text-base font-semibold text-[#050a30]">Drop the CSV here</p>
-          <p className="mt-1 text-sm text-muted-foreground">or choose a file from your computer (up to {MAX_IMPORT_ROWS} rows)</p>
+          {session ? (
+            <>
+              {pushed ? (
+                <CheckCircle2 className="h-10 w-10 text-green-600" />
+              ) : (
+                <FileSpreadsheet className="h-10 w-10 text-[#4338ca]" />
+              )}
+              <p className="mt-3 max-w-full truncate text-base font-semibold text-[#050a30]" title={session.fileName}>
+                {session.fileName}
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {Math.max(1, Math.round(session.size / 1024))} KB · {session.rows.length} rows ·{" "}
+                {saving ? "Pushing..." : pushed === null ? "Ready to review" : `${pushed} pushed`}
+              </p>
+            </>
+          ) : (
+            <>
+              <FileSpreadsheet className="h-10 w-10 text-slate-400" />
+              <p className="mt-3 text-base font-semibold text-[#050a30]">Drop the CSV here</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Needs domain and name columns, up to {MAX_IMPORT_ROWS} rows
+              </p>
+            </>
+          )}
           <input
             ref={inputRef}
             type="file"
@@ -75,43 +105,40 @@ export default function ImportCompaniesPage() {
               handleFile(file);
             }}
           />
-          <Button
-            className="mt-5 rounded-xl bg-[#4338ca] px-6 hover:bg-[#3730a3]"
-            disabled={loading}
-            onClick={() => inputRef.current?.click()}
-          >
-            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-            {loading ? "Reading file..." : "Choose CSV file"}
-          </Button>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Button
+              className="rounded-xl bg-[#4338ca] px-6 hover:bg-[#3730a3]"
+              disabled={loading || saving}
+              onClick={() => inputRef.current?.click()}
+            >
+              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+              {loading ? "Reading file..." : session ? "Replace file" : "Choose CSV file"}
+            </Button>
+            {session && (
+              <Button variant="outline" className="rounded-xl" disabled={loading || saving} onClick={() => setSession(null)}>
+                Remove
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="rounded-3xl bg-white p-6 shadow-sm">
-          <h2 className="text-base font-semibold text-[#050a30]">How the import works</h2>
-          <ul className="mt-3 space-y-2.5 text-sm text-slate-600">
-            <li>Missing size and founded year are set to 0, and a missing type to Startup. You can edit them in the table.</li>
-            <li>Each company gets a login. Its email and its password are both the company email.</li>
-            <li>Companies already on ConnectO, repeated rows, and companies that opted out are skipped.</li>
-            <li>Logos and banners are not imported yet.</li>
-          </ul>
-          <h3 className="mt-5 text-sm font-semibold text-[#050a30]">Columns it reads</h3>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            Required: domain, name. Optional: website, description, category, services, emails, phones, address,
-            city, country, size, year_established, company_type, extraction_status, opted_out.
-          </p>
-        </div>
+        <ImportLogs />
       </div>
 
       {session && (
-        <ImportDialog
+        <ImportReview
           key={session.key}
-          open
-          onOpenChange={(open) => {
-            if (!open) setSession(null);
-          }}
           fileName={session.fileName}
           initialRows={session.rows}
+          onClose={() => setSession(null)}
+          onSavingChange={setSaving}
+          onSaved={(created) => {
+            setPushed(created);
+            mutate((key) => typeof key === "string" && key.startsWith("/api/admin/import-companies"));
+          }}
         />
       )}
+
     </div>
   );
 }

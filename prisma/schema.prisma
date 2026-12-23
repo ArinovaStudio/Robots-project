@@ -967,3 +967,15 @@ model RequestAttempt {
   @@unique([kind, requestId])
   @@index([kind, senderId, recipientId, createdAt])
 }
+
+model CompanyImportLog {
+  id           String   @id @default(cuid())
+  fileName     String
+  totalRows    Int
+  issueCount   Int
+  createdCount Int      @default(0)
+  rows         Json[]   @default([])
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}

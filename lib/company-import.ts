@@ -1,5 +1,3 @@
-// Shared by the admin import API routes and the import popup. No server-only imports here.
-
 export const COMPANY_TYPES = ["Startup", "Agency", "Enterprise", "SaaS"] as const;
 export const DEFAULT_TYPE = "Startup";
 export const MAX_IMPORT_ROWS = 500;
@@ -67,8 +65,6 @@ export function completeness(row: ImportRow): number {
   return 8 - getIssues(row).length;
 }
 
-// ---------- CSV ----------
-
 export function parseCsv(input: string): string[][] {
   const text = input.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
@@ -111,8 +107,6 @@ export function parseCsv(input: string): string[][] {
   pushRow();
   return rows;
 }
-
-// ---------- Field helpers ----------
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -165,7 +159,7 @@ function validWebsite(value: string): string | null {
   }
 }
 
-// ---------- Build rows from parsed CSV ----------
+// Build rows from parsed CSV
 
 export function buildRows(table: string[][]): { rows: ImportRow[]; error?: string } {
   if (table.length < 2) return { rows: [], error: "The file has no data rows." };

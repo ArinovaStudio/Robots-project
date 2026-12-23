@@ -21,11 +21,50 @@ const rowSchema = z.object({
     .int()
     .refine((v) => v === 0 || (v >= 1800 && v <= new Date().getFullYear()), "Invalid founded year"),
   type: z.string().trim().min(2).max(50),
+  issues: z.array(z.string().max(30)).max(10),
 });
 
-const bodySchema = z.object({ rows: z.array(rowSchema).min(1).max(25) });
+const bodySchema = z.object({
+  rows: z.array(rowSchema).min(1).max(25),
+  pushId: z.string().min(8).max(50),
+  fileName: z.string().min(1).max(200),
+  totalRows: z.number().int().min(1).max(500),
+});
 
 type Result = { domain: string; status: "created" | "skipped" | "failed"; reason?: string };
+
+export async function GET(req: NextRequest) {
+  try {
+    const { user, error } = await getAdmin();
+    if (error || !user) {
+      return NextResponse.json({ success: false, message: error || "Unauthorized" }, { status: 403 });
+    }
+
+    const params = req.nextUrl.searchParams;
+    const id = params.get("id");
+    if (id) {
+      const log = await prisma.companyImportLog.findUnique({ where: { id } });
+      if (!log) return NextResponse.json({ success: false, message: "Log not found" }, { status: 404 });
+      return NextResponse.json({ success: true, log });
+    }
+
+    const page = Math.max(1, Number(params.get("page")) || 1);
+    const limit = Math.min(20, Math.max(1, Number(params.get("limit")) || 8));
+    const [logs, total] = await Promise.all([
+      prisma.companyImportLog.findMany({
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+        select: { id: true, fileName: true, issueCount: true, createdCount: true, createdAt: true },
+      }),
+      prisma.companyImportLog.count(),
+    ]);
+    return NextResponse.json({ success: true, logs, total });
+  } catch (err) {
+    console.error("Failed to load import logs:", err);
+    return NextResponse.json({ success: false, message: "Could not load upload logs" }, { status: 500 });
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -43,7 +82,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { rows } = parsed.data;
+    const { rows, pushId, fileName, totalRows } = parsed.data;
     const existing = await findExisting(
       rows.map((r) => r.domain),
       rows.map((r) => r.email)
@@ -99,6 +138,30 @@ export async function POST(req: NextRequest) {
         }
       })
     );
+
+    // Log only what was really pushed. All batches of one push share a log entry.
+    const pushed = rows
+      .filter((_, i) => results[i].status === "created")
+      .map(({ name, domain, email, location, dealIn, size, year, type, issues }) => ({
+        name, domain, email, location, dealIn, size, year, type, issues,
+      }));
+
+    if (pushed.length > 0) {
+      const issueCount = pushed.reduce((sum, r) => sum + r.issues.length, 0);
+      try {
+        await prisma.companyImportLog.upsert({
+          where: { id: pushId },
+          create: { id: pushId, fileName, totalRows, issueCount, createdCount: pushed.length, rows: pushed },
+          update: {
+            issueCount: { increment: issueCount },
+            createdCount: { increment: pushed.length },
+            rows: { push: pushed },
+          },
+        });
+      } catch (err) {
+        console.error("Could not log company import:", err);
+      }
+    }
 
     return NextResponse.json({ success: true, results });
   } catch (err) {
