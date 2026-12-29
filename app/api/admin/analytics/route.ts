@@ -72,7 +72,7 @@ export async function GET() {
       recentCompanies,
       recentTransactions,
       recentMessages,
-      recentImports,
+      recentImports, recentScrapes
     ] = await Promise.all([
       prisma.user.count(),
       prisma.companyProfile.count(),
@@ -167,6 +167,9 @@ export async function GET() {
           select: { fileName: true, issueCount: true, createdCount: true, createdAt: true },
         })
         .catch(() => []),
+      prisma.scrapeLog
+        .findMany({ take: 2, orderBy: { createdAt: "desc" }, select: { message: true, createdAt: true } })
+        .catch(() => []),
     ]);
 
     const monthKey = (date: Date) =>
@@ -197,6 +200,13 @@ export async function GET() {
       createdAt: item.createdAt,
     }));
 
+    const scrapeActivities = recentScrapes.map((item) => ({
+      icon: "imports",
+      title: item.message.length > 110 ? `${item.message.slice(0, 110)}...` : item.message,
+      createdAt: item.createdAt,
+    }));
+    const pinnedActivities = [...importActivities, ...scrapeActivities];
+
     const otherActivities = [
       ...recentUsers.map((item) => ({
         icon: "users",
@@ -224,9 +234,9 @@ export async function GET() {
       })),
     ]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, 6 - importActivities.length);
+      .slice(0, 6 - pinnedActivities.length);
 
-    const recentActivities = [...importActivities, ...otherActivities]
+    const recentActivities = [...pinnedActivities, ...otherActivities]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .map(({ createdAt, ...activity }) => ({
         ...activity,

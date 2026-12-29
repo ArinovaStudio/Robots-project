@@ -38,6 +38,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
+RUN apk add --no-cache python3 py3-pip
+COPY scraper/requirements.txt ./scraper/
+RUN python3 -m venv /opt/scraper && /opt/scraper/bin/pip install --no-cache-dir -r scraper/requirements.txt
+ENV PYTHON_BIN=/opt/scraper/bin/python
+
 # Create a non-root user for security
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
@@ -69,6 +74,8 @@ COPY --from=builder /app/proxy.ts ./proxy.ts
 
 # Copy lib directory (needed by proxy.ts at runtime)
 COPY --from=builder /app/lib ./lib
+
+COPY --from=builder /app/scraper ./scraper
 
 # Create uploads directory
 RUN mkdir -p /app/public/uploads && chown -R nextjs:nodejs /app

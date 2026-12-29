@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { useSWRConfig } from "swr";
 import { toast } from "sonner";
@@ -39,6 +39,23 @@ export default function ImportCompaniesPage() {
       setLoading(false);
     }
   };
+
+  // Loads the CSV sent over from the Scrape section
+  const loadedRun = useRef(false);
+  useEffect(() => {
+    const run = new URLSearchParams(window.location.search).get("run");
+    if (!run || loadedRun.current) return;
+    loadedRun.current = true;
+    window.history.replaceState(null, "", "/admin/import");
+
+    fetch(`/api/admin/scrape/runs/${encodeURIComponent(run)}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Could not load the scraped CSV.");
+        const name = res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] ?? "scrape.csv";
+        await handleFile(new File([await res.text()], name, { type: "text/csv" }));
+      })
+      .catch((err) => toast.error(err.message));
+  }, []);
 
   return (
     <div className="w-full space-y-6">

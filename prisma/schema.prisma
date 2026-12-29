@@ -979,3 +979,35 @@ model CompanyImportLog {
 
   @@index([createdAt])
 }
+
+model ScraperSetting {
+  provider   String   @id
+  apiKey     String
+  active     Boolean  @default(false)
+  verifiedAt DateTime
+}
+
+model ScrapeRun {
+  id        String   @id @default(cuid())
+  provider  String
+  queries   String[]
+  status    String   @default("RUNNING")
+  progress  Int      @default(0)
+  step      String   @default("Starting")
+  companies Int      @default(0)
+  csv       String?
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdAt])
+}
+
+model ScrapeLog {
+  id        String   @id @default(cuid())
+  message   String
+  runId     String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

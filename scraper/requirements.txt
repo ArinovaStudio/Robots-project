@@ -1,0 +1,7 @@
+requests
+tldextract
+beautifulsoup4
+lxml
+trafilatura
+phonenumbers
+pydantic
